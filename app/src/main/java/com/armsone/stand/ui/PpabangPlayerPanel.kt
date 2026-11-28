@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -959,6 +960,7 @@ fun PpabangFloatingPlayer(
     onEditRadio: (String) -> Unit = {},
     onRegisterRadio: () -> Unit = {},
     showControls: Boolean = true,
+    mediaOnly: Boolean = false,
 ) {
     BoxWithConstraints(modifier) {
         val density = LocalDensity.current
@@ -1028,6 +1030,7 @@ fun PpabangInlinePlayer(
     onEditRadio: (String) -> Unit = {},
     onRegisterRadio: () -> Unit = {},
     showControls: Boolean = true,
+    mediaOnly: Boolean = false,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -1337,6 +1340,15 @@ fun PpabangInlinePlayer(
                 }
             }
         }
+    }
+
+    if (mediaOnly) {
+        VideoContent(
+            modifier = modifier
+                .fillMaxSize()
+                .aspectRatio(16f / 9f),
+        )
+        return
     }
 
     if (isPhoneLandscapeCompact) {

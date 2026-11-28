@@ -53,6 +53,7 @@ data class AppSettings(
     val silhouetteIntensity: Float = 0.05f,
     val clockScale: Float = DEFAULT_CLOCK_SCALE,
     val clockFont: ClockFontChoice = ClockFontChoice.TENADA,
+    val landscapeClockFont: ClockFontChoice = ClockFontChoice.TENADA,
     val clockHourMode: ClockHourMode = ClockHourMode.TWELVE,
     val displayTheme: StandDisplayTheme = StandDisplayTheme.COLOR,
     val portraitLayout: StandScreenLayout = StandScreenLayout.Portrait,

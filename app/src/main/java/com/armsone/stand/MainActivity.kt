@@ -764,6 +764,7 @@ class MainActivity : ComponentActivity() {
                         destination = AppDestination.BOYISO
                     },
                     onOpenClockFonts = { destination = AppDestination.CLOCK_FONTS },
+                    onOpenLandscapeClockFonts = { destination = AppDestination.LANDSCAPE_CLOCK_FONTS },
                     onOpenFontLicenses = { destination = AppDestination.FONT_LICENSES },
                     boyisoStatus = boyisoState.statusText,
                     onRequestMicrophonePermission = {
@@ -798,6 +799,15 @@ class MainActivity : ComponentActivity() {
                     selectedFont = state.settings.clockFont,
                     onFontSelected = { font ->
                         standViewModel.updateSettings { current -> current.copy(clockFont = font) }
+                    },
+                    onBack = { destination = AppDestination.SETTINGS },
+                )
+
+                AppDestination.LANDSCAPE_CLOCK_FONTS -> ClockFontOptionsScreen(
+                    selectedFont = state.settings.landscapeClockFont,
+                    title = "플립 시계 숫자 글꼴 (가로)",
+                    onFontSelected = { font ->
+                        standViewModel.updateSettings { current -> current.copy(landscapeClockFont = font) }
                     },
                     onBack = { destination = AppDestination.SETTINGS },
                 )
@@ -1595,6 +1605,7 @@ class MainActivity : ComponentActivity() {
         BROWSER,
         BOYISO,
         CLOCK_FONTS,
+        LANDSCAPE_CLOCK_FONTS,
         FONT_LICENSES,
         FONT_LICENSE_DETAIL,
     }

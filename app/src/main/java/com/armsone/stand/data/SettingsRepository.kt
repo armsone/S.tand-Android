@@ -97,6 +97,17 @@ class SettingsRepository(context: Context) {
             preferences.edit { putBoolean(BACKGROUND_MATE_MONITORING_MIGRATION_KEY, true) }
             current = migrated
         }
+        if (!booleanValue(PHONE_LANDSCAPE_SPLIT_FRACTION_MIGRATION_KEY, false)) {
+            val migrated = current.copy(
+                phoneLandscapeSplitFraction = PpabangPolicy.DEFAULT_PHONE_LANDSCAPE_SPLIT_FRACTION,
+            )
+            persist(
+                migrated,
+                preservedUnreadableStrings = unreadableStringPayloads(current, migrated),
+            )
+            preferences.edit { putBoolean(PHONE_LANDSCAPE_SPLIT_FRACTION_MIGRATION_KEY, true) }
+            current = migrated
+        }
         return current
     }
 
@@ -107,6 +118,7 @@ class SettingsRepository(context: Context) {
         preserveUnreadableLayout(PORTRAIT_LAYOUT_KEY, before.portraitLayout == after.portraitLayout)
         preserveUnreadableLayout(LANDSCAPE_LAYOUT_KEY, before.landscapeLayout == after.landscapeLayout)
         preserveUnknownEnum<ClockFontChoice>(CLOCK_FONT_KEY, before.clockFont == after.clockFont)
+        preserveUnknownEnum<ClockFontChoice>(LANDSCAPE_CLOCK_FONT_KEY, before.landscapeClockFont == after.landscapeClockFont)
         preserveUnknownEnum<ClockHourMode>(CLOCK_HOUR_MODE_KEY, before.clockHourMode == after.clockHourMode)
         preserveUnknownEnum<StandDisplayTheme>(DISPLAY_THEME_KEY, before.displayTheme == after.displayTheme)
         preserveUnknownEnum<OrientationPreference>(ORIENTATION_KEY,
@@ -139,6 +151,7 @@ class SettingsRepository(context: Context) {
         silhouetteIntensity = floatValue("silhouetteIntensity", 0.05f),
         clockScale = floatValue("clockScale", AppSettings.DEFAULT_CLOCK_SCALE),
         clockFont = enumValue("clockFont", ClockFontChoice.TENADA),
+        landscapeClockFont = enumValue(LANDSCAPE_CLOCK_FONT_KEY, ClockFontChoice.TENADA),
         clockHourMode = enumValue("clockHourMode", ClockHourMode.TWELVE),
         displayTheme = enumValue("displayTheme", StandDisplayTheme.COLOR),
         portraitLayout = ScreenLayoutCodec.decodeOrDefault(
@@ -242,6 +255,7 @@ class SettingsRepository(context: Context) {
             putFloat("silhouetteIntensity", value.silhouetteIntensity)
             putFloat("clockScale", value.clockScale)
             putString(CLOCK_FONT_KEY, value.clockFont.name)
+            putString(LANDSCAPE_CLOCK_FONT_KEY, value.landscapeClockFont.name)
             putString(CLOCK_HOUR_MODE_KEY, value.clockHourMode.name)
             putString(DISPLAY_THEME_KEY, value.displayTheme.name)
             putString(PORTRAIT_LAYOUT_KEY, ScreenLayoutCodec.encode(value.portraitLayout))
@@ -299,6 +313,7 @@ class SettingsRepository(context: Context) {
         const val PORTRAIT_LAYOUT_KEY = "portraitLayout"
         const val LANDSCAPE_LAYOUT_KEY = "landscapeLayout"
         const val CLOCK_FONT_KEY = "clockFont"
+        const val LANDSCAPE_CLOCK_FONT_KEY = "landscapeClockFont"
         const val CLOCK_HOUR_MODE_KEY = "clockHourMode"
         const val DISPLAY_THEME_KEY = "displayTheme"
         const val ORIENTATION_KEY = "orientationPreference"
@@ -318,5 +333,6 @@ class SettingsRepository(context: Context) {
         const val LATEST_CONTROL_ORDER_MIGRATION_KEY = "latestControlOrder.v2"
         const val LATEST_LANDSCAPE_LAYOUT_MIGRATION_KEY = "landscapeLayoutDefault.v4"
         const val BACKGROUND_MATE_MONITORING_MIGRATION_KEY = "settingsMigration.backgroundMateMonitoring.v1"
+        const val PHONE_LANDSCAPE_SPLIT_FRACTION_MIGRATION_KEY = "settingsMigration.phoneLandscapeSplitFraction.v1"
     }
 }

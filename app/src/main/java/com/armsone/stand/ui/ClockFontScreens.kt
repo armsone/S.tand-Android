@@ -70,13 +70,14 @@ fun ClockFontOptionsScreen(
     onFontSelected: (ClockFontChoice) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    title: String = "시계 글꼴",
 ) {
     val accessibilityText = LocalDensity.current.fontScale >= 1.3f
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
-                title = { Text("시계 글꼴") },
+                title = { Text(title) },
                 navigationIcon = {
                     IconButton(
                         onClick = onBack,

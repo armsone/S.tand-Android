@@ -187,6 +187,7 @@ fun SettingsScreen(
     onOpenRecordings: () -> Unit,
     onOpenBoyiso: () -> Unit,
     onOpenClockFonts: () -> Unit,
+    onOpenLandscapeClockFonts: () -> Unit = onOpenClockFonts,
     onOpenFontLicenses: () -> Unit,
     boyisoStatus: String,
     onRequestMicrophonePermission: () -> Unit,
@@ -834,6 +835,23 @@ fun SettingsScreen(
                             Text(" 시계 글꼴", modifier = Modifier.weight(1f), textAlign = TextAlign.Start)
                             Text(
                                 settings.clockFont.displayName,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                        }
+                        TextButton(
+                            onClick = onOpenLandscapeClockFonts,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .settingsFocusable(
+                                    isTelevision = isTelevision,
+                                    shape = RoundedCornerShape(12.dp),
+                                ),
+                        ) {
+                            Icon(Icons.Default.TextFields, contentDescription = null)
+                            Text(" 플립 시계 숫자 글꼴 (가로)", modifier = Modifier.weight(1f), textAlign = TextAlign.Start)
+                            Text(
+                                settings.landscapeClockFont.displayName,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
