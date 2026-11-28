@@ -7,6 +7,7 @@
 package com.armsone.stand.ui
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -21,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -32,10 +34,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.safeDrawing
@@ -187,6 +191,7 @@ fun StandHomeScreen(
     readSystemVolume: () -> Float,
     onSystemVolumeChanged: (Float) -> Unit,
     onClockScaleChanged: (Float) -> Unit,
+    onPhoneLandscapeSplitFractionChanged: (Float) -> Unit = {},
     onToggleTorch: () -> Unit,
     onCycleMode: () -> Unit,
     onToggleSession: () -> Unit,
@@ -280,6 +285,41 @@ fun StandHomeScreen(
     ) {
         val isPortrait = if (isTelevision) false else maxHeight > maxWidth
         val isExpanded = isTelevision || maxWidth >= 600.dp
+        val viewportWidth = maxWidth
+        val hasHingeFeature = LocalContext.current.let { ctx ->
+            remember(ctx) {
+                ctx.packageManager.hasSystemFeature("android.hardware.sensor.hinge_angle")
+            }
+        }
+        val usesPhoneLandscapeSplit = !isTelevision && !isPortrait && (
+            PhoneLandscapeSideControlsPolicy.isEnabled(
+                isPortrait = false,
+                viewportWidth = viewportWidth.value,
+                viewportHeight = maxHeight.value,
+            ) || hasHingeFeature
+        )
+        var phoneLandscapeSplitFraction by remember {
+            mutableStateOf(state.settings.phoneLandscapeSplitFraction.coerceIn(0.28f, 0.72f))
+        }
+        var headerHeightDp by remember { mutableStateOf(28.dp) }
+        var controlBarHeightDp by remember { mutableStateOf(0.dp) }
+        var wasPhoneLandscapeSplit by remember { mutableStateOf(false) }
+        LaunchedEffect(usesPhoneLandscapeSplit) {
+            if (usesPhoneLandscapeSplit && !wasPhoneLandscapeSplit) {
+                val isCurrentlyPlayingOrLoading = state.ppabangPlaybackState == PpabangPlaybackState.PLAYING ||
+                    state.ppabangPlaybackState == PpabangPlaybackState.LOADING ||
+                    state.ppabangPlaybackState == PpabangPlaybackState.REQUESTED ||
+                    state.ppabangPlaybackState == PpabangPlaybackState.BUFFERING
+                if (!isCurrentlyPlayingOrLoading) {
+                    onPlayPpabang()
+                }
+            }
+            wasPhoneLandscapeSplit = usesPhoneLandscapeSplit
+        }
+        LaunchedEffect(state.settings.phoneLandscapeSplitFraction) {
+            phoneLandscapeSplitFraction = state.settings.phoneLandscapeSplitFraction.coerceIn(0.28f, 0.72f)
+        }
+        val leftPaneWidth = if (usesPhoneLandscapeSplit) maxWidth * phoneLandscapeSplitFraction else 0.dp
         val tvSafePaddingHorizontal = if (isTelevision) TvUiModePolicy.SAFE_MARGIN_HORIZONTAL_DP.dp else 0.dp
         val tvSafePaddingVertical = if (isTelevision) TvUiModePolicy.SAFE_MARGIN_VERTICAL_DP.dp else 0.dp
         val viewportWidthDp = maxWidth.value
@@ -375,8 +415,28 @@ fun StandHomeScreen(
                     ),
             )
 
+        val homeTopPadding = if (isTelevision) {
+            TvUiModePolicy.TV_HOME_TOP_PADDING_DP.dp
+        } else {
+            14.dp
+        }
+
+        val topHeaderOffset = if (usesPhoneLandscapeSplit) {
+            homeTopPadding + headerHeightDp + 8.dp
+        } else {
+            0.dp
+        }
+
         if (!state.isFaceDown) {
             if (state.isSessionActive) {
+                val dashboardTopPadding = if (usesPhoneLandscapeSplit) {
+                    topHeaderOffset + maxOf(
+                        if (controlBarHeightDp > 0.dp) controlBarHeightDp + 4.dp else 44.dp,
+                        72.dp,
+                    )
+                } else {
+                    tvSafePaddingVertical
+                }
                 DashboardCanvas(
                     state = state,
                     isPortrait = isPortrait,
@@ -387,12 +447,22 @@ fun StandHomeScreen(
                     onClockDoubleTap = {},
                     catalogNow = catalogNow,
                     isTelevision = isTelevision,
+                    usesPhoneLandscapeSplit = usesPhoneLandscapeSplit,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(WindowInsets.safeDrawing.asPaddingValues())
+                        .padding(start = leftPaneWidth)
                         .padding(
-                            horizontal = (if (isPortrait) 16.dp else 28.dp) + tvSafePaddingHorizontal,
-                            vertical = tvSafePaddingVertical,
+                            if (usesPhoneLandscapeSplit) {
+                                WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End).asPaddingValues()
+                            } else {
+                                WindowInsets.safeDrawing.asPaddingValues()
+                            },
+                        )
+                        .padding(
+                            start = (if (isPortrait) 16.dp else 28.dp) + tvSafePaddingHorizontal,
+                            top = dashboardTopPadding,
+                            end = (if (isPortrait) 16.dp else 28.dp) + tvSafePaddingHorizontal,
+                            bottom = tvSafePaddingVertical,
                         )
                         .then(
                             if (isTelevision) {
@@ -413,84 +483,80 @@ fun StandHomeScreen(
                     showPermissionReview = showPermissionReview,
                     onStart = onToggleSession,
                     isTelevision = isTelevision,
-                    modifier = Modifier.align(Alignment.Center),
+                    modifier = Modifier
+                        .padding(start = leftPaneWidth)
+                        .align(Alignment.Center),
                 )
             }
 
-            val usesPhoneLandscapeSideControls = !isTelevision && PhoneLandscapeSideControlsPolicy.isEnabled(
-                isPortrait = isPortrait,
-                viewportWidth = viewportWidthDp,
-                viewportHeight = viewportHeightDp,
-            )
+            val usesPhoneLandscapeSideControls = usesPhoneLandscapeSplit
 
-            val homeTopPadding = if (isTelevision) {
-                TvUiModePolicy.TV_HOME_TOP_PADDING_DP.dp
-            } else {
-                14.dp
+            if (usesPhoneLandscapeSplit) {
+                Header(
+                    state = state,
+                    contentAlpha = contentAlpha,
+                    isTelevision = false,
+                    onCheckUpdate = onCheckUpdate,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                        .graphicsLayer { alpha = visibleIntensity.coerceIn(0f, 1f) }
+                        .padding(WindowInsets.safeDrawing.asPaddingValues())
+                        .padding(
+                            start = 28.dp,
+                            top = homeTopPadding,
+                            end = 28.dp,
+                        )
+                        .onGloballyPositioned {
+                            headerHeightDp = with(density) { it.size.height.toDp() }
+                        },
+                )
             }
 
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .padding(start = leftPaneWidth)
                     .graphicsLayer { alpha = visibleIntensity.coerceIn(0f, 1f) }
-                    .padding(WindowInsets.safeDrawing.asPaddingValues())
+                    .padding(
+                        if (usesPhoneLandscapeSplit) {
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End).asPaddingValues()
+                        } else {
+                            WindowInsets.safeDrawing.asPaddingValues()
+                        },
+                    )
                     .padding(
                         start = (if (isPortrait) 16.dp else 28.dp) + tvSafePaddingHorizontal,
-                        top = homeTopPadding,
+                        top = if (usesPhoneLandscapeSplit) topHeaderOffset else homeTopPadding,
                         end = (if (isPortrait) 16.dp else 28.dp) + tvSafePaddingHorizontal,
                         bottom = (if (isPortrait) 28.dp else if (isTelevision) 24.dp else 18.dp) + tvSafePaddingVertical,
                     ),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Header(
-                    state = state,
-                    contentAlpha = contentAlpha,
-                    isTelevision = isTelevision,
-                    onCheckUpdate = onCheckUpdate,
-                )
+                if (!usesPhoneLandscapeSplit) {
+                    Header(
+                        state = state,
+                        contentAlpha = contentAlpha,
+                        isTelevision = isTelevision,
+                        onCheckUpdate = onCheckUpdate,
+                    )
+                }
 
                 if (usesPhoneLandscapeSideControls) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        MusicChannelStrip(
-                            onFrameChanged = { musicStripFrame = it },
-                            onPpabangFrameChanged = { ppabangCardFrame = it },
-                            state = state,
-                            contentAlpha = contentAlpha,
-                            isPhoneLandscape = true,
-                            isTelevision = false,
-                            onToggleRadio = onToggleRadio,
-                            onEditRadio = onEditRadio,
-                            onRegisterRadio = onRegisterRadio,
-                            onOpenExternalMusic = onOpenExternalMusic,
-                            onEndExternalMusic = onEndExternalMusic,
-                            onStartPpabang = onStartPpabang,
-                            onStopPpabang = onStopPpabang,
-                            onNextPpabang = onNextPpabang,
-                            onCyclePpabangCategory = onCyclePpabangCategory,
-                            onOpenPpabangCategoryDialog = {
-                                onRefreshPpabangCategories()
-                                showPpabangCategoryDialog = true
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                            .onGloballyPositioned {
+                                controlBarHeightDp = with(density) { it.size.height.toDp() }
                             },
-                            onTogglePpabang = onTogglePpabangPanel,
-                            onPlayPpabang = onPlayPpabang,
-                            onPausePpabang = onPausePpabang,
-                            modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        PhoneLandscapeSideControls(
+                            state = state,
+                            onOpenRecordings = onOpenRecordings,
+                            onOpenSettings = onOpenSettings,
                         )
-                        if (!state.isPpabangPlayerVisible) {
-                            PhoneLandscapeSideControls(
-                                state = state,
-                                onOpenRecordings = onOpenRecordings,
-                                onOpenSettings = onOpenSettings,
-                                onOpenBoyiso = onOpenBoyiso,
-                                boyisoStatus = boyisoStatus,
-                                boyisoCanSendTokTok = boyisoCanSendTokTok,
-                                onSendBoyisoTokTok = onSendBoyisoTokTok,
-                            )
-                        }
                     }
                 } else {
                     MusicChannelStrip(
@@ -621,9 +687,89 @@ fun StandHomeScreen(
                 )
         }
 
+                if (usesPhoneLandscapeSplit && ppabangCommandFlow != null) {
+                    val ppabangTopPadding = homeTopPadding + headerHeightDp + 8.dp
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .width(leftPaneWidth)
+                            .fillMaxHeight()
+                            .padding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End).asPaddingValues())
+                            .padding(start = 4.dp, top = ppabangTopPadding, bottom = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PpabangInlinePlayer(
+                            state = state,
+                            isTelevision = false,
+                            isPortrait = false,
+                            commandFlow = ppabangCommandFlow,
+                            onPlay = onPlayPpabang,
+                            onStop = onStopPpabang,
+                            onNext = onNextPpabang,
+                            onSelectCategory = { category ->
+                                onSelectPpabangCategory(category)
+                                onStartPpabang(category)
+                            },
+                            onClose = onClosePpabang,
+                            onPlaybackStateChanged = onPpabangStateChanged,
+                            webViewHolder = webViewHolder,
+                            onPause = onPausePpabang,
+                            onOpenCategoryPicker = {
+                                onRefreshPpabangCategories()
+                                showPpabangCategoryDialog = true
+                            },
+                            onToggleRadio = onToggleRadio,
+                            onEditRadio = onEditRadio,
+                            onRegisterRadio = onRegisterRadio,
+                            showControls = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .onGloballyPositioned {
+                                    ppabangFrame = it.boundsInWindow()
+                                },
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(24.dp)
+                                .fillMaxHeight()
+                                .semantics {
+                                    contentDescription = "빠방 플레이어 폭 조절 핸들"
+                                }
+                                .pointerInput(viewportWidth) {
+                                    val totalWidthPx = viewportWidth.toPx().coerceAtLeast(1f)
+                                    detectHorizontalDragGestures(
+                                        onDragEnd = {
+                                            onPhoneLandscapeSplitFractionChanged(phoneLandscapeSplitFraction)
+                                        },
+                                        onDragCancel = {
+                                            onPhoneLandscapeSplitFractionChanged(phoneLandscapeSplitFraction)
+                                        },
+                                    ) { change, dragAmount ->
+                                        change.consume()
+                                        phoneLandscapeSplitFraction =
+                                            (phoneLandscapeSplitFraction + dragAmount / totalWidthPx)
+                                                .coerceIn(0.28f, 0.72f)
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(4.dp)
+                                    .height(44.dp)
+                                    .background(
+                                        color = Color.White.copy(alpha = 0.35f),
+                                        shape = RoundedCornerShape(2.dp),
+                                    ),
+                            )
+                        }
+                    }
+                }
+
                 if (
                     state.isPpabangPlayerVisible && ppabangCommandFlow != null &&
-                    (isTelevision || !isPortrait)
+                    (isTelevision || (!isPortrait && !usesPhoneLandscapeSplit))
                 ) {
                     PpabangFloatingPlayer(
                         anchorFrame = ppabangCardFrame,
@@ -693,6 +839,7 @@ private fun StandStartContent(
     onStart: () -> Unit,
     modifier: Modifier = Modifier,
     isTelevision: Boolean = false,
+    usesPhoneLandscapeSplit: Boolean = false,
 ) {
     if (!showPermissionReview) {
         RegularStartContent(
@@ -825,6 +972,7 @@ private fun RegularStartContent(
     onStart: () -> Unit,
     modifier: Modifier = Modifier,
     isTelevision: Boolean = false,
+    usesPhoneLandscapeSplit: Boolean = false,
 ) {
     val initialFocusRequester = remember { FocusRequester() }
     LaunchedEffect(isTelevision) {
@@ -1046,6 +1194,7 @@ private fun HomeGestureLayer(
     onSystemVolumeChanged: (Float) -> Unit,
     onSystemVolumeAdjustmentFinished: () -> Unit,
     onClockScaleChanged: (Float) -> Unit,
+    onPhoneLandscapeSplitFractionChanged: (Float) -> Unit = {},
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -1383,9 +1532,10 @@ private fun Header(
     contentAlpha: Float,
     isTelevision: Boolean = false,
     onCheckUpdate: () -> Unit = {},
+    modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
     ) {
         if (!isTelevision) {
             val modeTitle = when {
@@ -1523,6 +1673,7 @@ private fun DashboardCanvas(
     catalogNow: LocalDateTime?,
     modifier: Modifier = Modifier,
     isTelevision: Boolean = false,
+    usesPhoneLandscapeSplit: Boolean = false,
 ) {
     val clockPanelAlpha = if (
         state.isSessionActive && state.environmentMode == EnvironmentDisplayMode.MATE
@@ -1540,7 +1691,7 @@ private fun DashboardCanvas(
     BoxWithConstraints(modifier = modifier) {
         val canvasWidth = maxWidth
         val canvasHeight = maxHeight
-        val layout = remember(rawLayout, canvasWidth, canvasHeight, isTelevision, isPortrait) {
+        val layout = remember(rawLayout, canvasWidth, canvasHeight, isTelevision, isPortrait, usesPhoneLandscapeSplit) {
             if (isTelevision) {
                 TvClockAlignmentPolicy.calculateTvDashboardLayout(
                     rawLayout = rawLayout,
@@ -1548,6 +1699,8 @@ private fun DashboardCanvas(
                     canvasHeightDp = canvasHeight.value,
                     isPortrait = isPortrait,
                 )
+            } else if (usesPhoneLandscapeSplit) {
+                rawLayout.withPhoneLandscapeWeatherSpacing()
             } else {
                 rawLayout
             }
@@ -1714,7 +1867,7 @@ internal fun MusicChannelStrip(
     val radioSelection = state.settings.homeMusicChannels.firstOrNull { it.kind == HomeMusicChannelKind.INTERNET_RADIO }
         ?: state.settings.internetRadioChannels.firstOrNull()?.let { HomeMusicChannelSelection.radio(it.id, slot = 0) }
         ?: HomeMusicChannelSelection.emptyRadio(slot = 0)
-    val channels = listOf(ppabangSelection, radioSelection)
+    val channels = if (isPhoneLandscape) listOf(radioSelection) else listOf(ppabangSelection, radioSelection)
     val scrollState = rememberScrollState()
 
     BoxWithConstraints(
@@ -1838,10 +1991,6 @@ internal fun PhoneLandscapeSideControls(
     state: StandUiState,
     onOpenRecordings: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenBoyiso: () -> Unit,
-    boyisoStatus: String,
-    boyisoCanSendTokTok: Boolean,
-    onSendBoyisoTokTok: () -> Unit,
 ) {
     val controlOrder = state.settings.landscapeLayout.controlOrder.filter {
         it in listOf(StandControlKind.RECORDINGS, StandControlKind.SETTINGS)
@@ -1850,8 +1999,7 @@ internal fun PhoneLandscapeSideControls(
         controlOrder.forEach { kind ->
             val defaultAction = when (kind) {
                 StandControlKind.RECORDINGS -> onOpenRecordings
-                StandControlKind.SETTINGS -> onOpenSettings
-                else -> onOpenBoyiso
+                else -> onOpenSettings
             }
             Surface(
                 color = Color.Transparent,
@@ -1860,21 +2008,14 @@ internal fun PhoneLandscapeSideControls(
                 modifier = Modifier
                     .size(
                         width = PhoneLandscapeSideControlsPolicy.CONTROL_WIDTH.dp,
-                        height = MusicChannelStripLayoutPolicy.CARD_HEIGHT.dp,
+                        height = 40.dp,
                     )
                     .standFocusable(shape = RoundedCornerShape(14.dp))
                     .standPanelSurface(isDimmed = false, cornerRadius = 14.dp, splitGap = 2.dp)
-                    .combinedClickable(
-                        onClick = if (kind == StandControlKind.BOYISO && boyisoCanSendTokTok) {
-                            onSendBoyisoTokTok
-                        } else {
-                            defaultAction
-                        },
-                        onLongClick = onOpenBoyiso.takeIf { kind == StandControlKind.BOYISO },
-                    ),
+                    .clickable(onClick = defaultAction),
             ) {
                 StandControlTileContent(
-                    presentation = kind.presentation(state, boyisoStatus = boyisoStatus),
+                    presentation = kind.presentation(state),
                     showReorderHandle = false,
                 )
             }
@@ -2633,6 +2774,7 @@ private fun AutomaticRecordingControl(
     onToggleSession: () -> Unit,
     modifier: Modifier = Modifier,
     isTelevision: Boolean = false,
+    usesPhoneLandscapeSplit: Boolean = false,
 ) {
     val thresholdFraction = soundThresholdFraction(state.effectiveSoundThresholdDB)
     val currentLevel = state.audioLevel.coerceIn(0f, 1f)

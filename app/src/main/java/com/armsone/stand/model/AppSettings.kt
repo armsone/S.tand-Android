@@ -80,6 +80,7 @@ data class AppSettings(
         HomeMusicChannelSelection.YouTubeMusic,
         HomeMusicChannelSelection.Ppabang,
     ),
+    val phoneLandscapeSplitFraction: Float = PpabangPolicy.DEFAULT_PHONE_LANDSCAPE_SPLIT_FRACTION,
 ) {
     fun normalized(): AppSettings {
         val normalizedChannels = buildList {
@@ -114,6 +115,10 @@ data class AppSettings(
             homeMusicChannels = HomeMusicChannelPolicy.normalized(
                 requested = homeMusicChannels,
                 radioChannels = normalizedChannels,
+            ),
+            phoneLandscapeSplitFraction = phoneLandscapeSplitFraction.coerceIn(
+                PpabangPolicy.MINIMUM_PHONE_LANDSCAPE_SPLIT_FRACTION,
+                PpabangPolicy.MAXIMUM_PHONE_LANDSCAPE_SPLIT_FRACTION,
             ),
         )
     }

@@ -667,6 +667,7 @@ class MainActivity : ComponentActivity() {
                     readSystemVolume = ::currentSystemMusicVolume,
                     onSystemVolumeChanged = ::updateSystemMusicVolume,
                     onClockScaleChanged = standViewModel::updateClockScale,
+                    onPhoneLandscapeSplitFractionChanged = standViewModel::updatePhoneLandscapeSplitFraction,
                     onToggleTorch = standViewModel::toggleTorchEnabled,
                     onCycleMode = if (isTelevision) ({}) else standViewModel::cycleModePreference,
                     onToggleSession = {
@@ -1271,10 +1272,8 @@ class MainActivity : ComponentActivity() {
     private fun applyOrientationPreference(preference: OrientationPreference) {
         val configuration = resources.configuration
         val isTelevision = TvUiModePolicy.isTelevision(configuration)
-        val isCompactPhone = !isTelevision && configuration.smallestScreenWidthDp < 600
         val orientation = when {
             isTelevision -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-            isCompactPhone -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             preference == OrientationPreference.AUTOMATIC -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             preference == OrientationPreference.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
             preference == OrientationPreference.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE

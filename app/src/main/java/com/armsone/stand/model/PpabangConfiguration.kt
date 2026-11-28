@@ -124,6 +124,9 @@ object PpabangPolicy {
     const val HOST = "ppabang.net"
     const val JS_BRIDGE_NAME = "StandPpabangBridge"
     const val MINIMUM_VIEWPORT_SIZE_DP = 200
+    const val DEFAULT_PHONE_LANDSCAPE_SPLIT_FRACTION = 0.46f
+    const val MINIMUM_PHONE_LANDSCAPE_SPLIT_FRACTION = 0.28f
+    const val MAXIMUM_PHONE_LANDSCAPE_SPLIT_FRACTION = 0.72f
     const val EMPTY_LIST_MESSAGE = "재생할 수 있는 영상이 없습니다. 영상 화면을 탭하면 목록을 다시 불러옵니다."
     const val PLAYER_UNAVAILABLE_MESSAGE = "플레이어를 준비하지 못했습니다. 정지 후 다시 재생해 주세요."
 

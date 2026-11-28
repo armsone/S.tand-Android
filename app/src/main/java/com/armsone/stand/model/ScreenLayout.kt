@@ -77,6 +77,12 @@ data class StandScreenLayout(
     var weatherGroupIds: List<Int>,
     var controlOrder: List<StandControlKind> = StandControlKind.DefaultOrder,
 ) {
+    fun withPhoneLandscapeWeatherSpacing(): StandScreenLayout = copy(
+        weatherIcon = weatherIcon.copy(y = weatherIcon.y + PHONE_LANDSCAPE_WEATHER_Y_OFFSET),
+        weatherTemperature = weatherTemperature.copy(y = weatherTemperature.y + PHONE_LANDSCAPE_WEATHER_Y_OFFSET),
+        weatherCondition = weatherCondition.copy(y = weatherCondition.y + PHONE_LANDSCAPE_WEATHER_Y_OFFSET),
+    )
+
     init {
         clock = clock.normalized()
         seconds = seconds.normalized()
@@ -111,6 +117,8 @@ data class StandScreenLayout(
     fun weatherGroupId(piece: WeatherPiece): Int = weatherGroupIds[piece.index]
 
     companion object {
+        const val PHONE_LANDSCAPE_WEATHER_Y_OFFSET = -0.06f
+
         val Portrait: StandScreenLayout
             get() {
                 val weather = PanelTransform(

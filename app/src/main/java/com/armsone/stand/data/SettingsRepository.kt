@@ -13,6 +13,7 @@ import com.armsone.stand.model.LatestControlOrderMigration
 import com.armsone.stand.model.LatestLandscapeLayoutMigration
 import com.armsone.stand.model.HomeMusicChannelPolicy
 import com.armsone.stand.model.HomeMusicChannelSelection
+import com.armsone.stand.model.PpabangPolicy
 import com.armsone.stand.model.ScreenLayoutCodec
 import com.armsone.stand.model.StandScreenLayout
 import com.armsone.stand.model.PpabangCategory
@@ -175,6 +176,10 @@ class SettingsRepository(context: Context) {
             homeMusicChannels = HOME_MUSIC_CHANNEL_KEYS.mapNotNull { key ->
                 HomeMusicChannelSelection.decode(stringValue(key))
             },
+            phoneLandscapeSplitFraction = floatValue(
+                PHONE_LANDSCAPE_SPLIT_FRACTION_KEY,
+                PpabangPolicy.DEFAULT_PHONE_LANDSCAPE_SPLIT_FRACTION,
+            ),
         ).normalized()
     }
 
@@ -249,6 +254,7 @@ class SettingsRepository(context: Context) {
             putFloat("soundThresholdDB", value.soundThresholdDB)
             putBoolean("recordingEnabled", value.recordingEnabled)
             putString(ORIENTATION_KEY, value.orientationPreference.name)
+            putFloat(PHONE_LANDSCAPE_SPLIT_FRACTION_KEY, value.phoneLandscapeSplitFraction)
             putBoolean("torchEnabled", value.torchEnabled)
             putBoolean("multiStimulusWakeEnabled", value.multiStimulusWakeEnabled)
             putString(MODE_PREFERENCE_KEY, value.modePreference.name)
@@ -304,6 +310,7 @@ class SettingsRepository(context: Context) {
         const val RADIO_URL_PREFIX = "internetRadioUrl."
         const val SELECTED_RADIO_ID_KEY = "selectedInternetRadioId"
         const val PPABANG_SELECTED_CATEGORY_KEY = "ppabangSelectedCategory"
+        const val PHONE_LANDSCAPE_SPLIT_FRACTION_KEY = "phoneLandscapeSplitFraction"
         val HOME_MUSIC_CHANNEL_KEYS: List<String> = (0 until HomeMusicChannelPolicy.CARD_COUNT)
             .map { index -> "homeMusicChannel.$index" }
         const val LEGACY_RADIO_ID = "legacy-primary-radio"

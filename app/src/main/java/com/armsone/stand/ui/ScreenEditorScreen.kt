@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -61,6 +63,7 @@ import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Button
@@ -85,6 +88,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -119,7 +123,9 @@ import com.armsone.stand.model.ClockFontChoice
 import com.armsone.stand.model.ClockHourMode
 import com.armsone.stand.model.ClockVisualPolicy
 import com.armsone.stand.model.HomeEditorResetPolicy
-import com.armsone.stand.model.OrientationPreference
+import com.armsone.stand.model.PhoneLandscapeSideControlsPolicy
+import com.armsone.stand.model.TvUiModePolicy
+import androidx.compose.ui.platform.LocalContext
 import com.armsone.stand.model.PanelEditingPolicy
 import com.armsone.stand.model.PanelTransform
 import com.armsone.stand.model.StandControlKind
@@ -189,9 +195,27 @@ fun ScreenEditorScreen(
         val expanded = maxWidth >= 600.dp
         val visibleIntensity = state.settings.lampIntensity.coerceIn(0.15f, 1f)
         val contentAlpha = (0.28f + visibleIntensity * 0.72f).coerceIn(0.28f, 1f)
+        val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+        val isTelevision = TvUiModePolicy.isTelevision(configuration)
+        val hasHingeFeature = LocalContext.current.let { ctx ->
+            remember(ctx) {
+                ctx.packageManager.hasSystemFeature("android.hardware.sensor.hinge_angle")
+            }
+        }
+        val usesPhoneLandscapeSplit = !isTelevision && !isPortrait && (
+            PhoneLandscapeSideControlsPolicy.isEnabled(
+                isPortrait = false,
+                viewportWidth = maxWidth.value,
+                viewportHeight = maxHeight.value,
+            ) || hasHingeFeature
+        )
+        val leftPaneWidth = if (usesPhoneLandscapeSplit) maxWidth * state.settings.phoneLandscapeSplitFraction.coerceIn(0.28f, 0.72f) else 0.dp
+        val topHeaderOffset = if (usesPhoneLandscapeSplit) 14.dp + 28.dp + 8.dp else 0.dp
+        val dashboardTopPadding = if (usesPhoneLandscapeSplit) topHeaderOffset + 72.dp else 0.dp
+
         val density = LocalDensity.current
         val protectedInsets = FloatInsets(
-            top = with(density) { (if (isPortrait) 82.dp else 70.dp).toPx() },
+            top = with(density) { (if (isPortrait) 82.dp else if (usesPhoneLandscapeSplit) dashboardTopPadding + 20.dp else 70.dp).toPx() },
             bottom = with(density) {
                 when {
                     showFontPalette && isPortrait -> 230.dp.toPx()
@@ -216,6 +240,115 @@ fun ScreenEditorScreen(
                 ),
         )
 
+        if (usesPhoneLandscapeSplit) {
+            // Static preview of Ppabang on the left pane matching home layout (no duplicate webview/playback)
+            BoxWithConstraints(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .width(leftPaneWidth)
+                    .fillMaxHeight()
+                    .padding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End).asPaddingValues())
+                    .padding(start = 4.dp, top = topHeaderOffset, bottom = 14.dp, end = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                val containerWidth = (maxWidth - 16.dp).coerceAtLeast(0.dp)
+                val containerHeight = (maxHeight - 16.dp).coerceAtLeast(0.dp)
+                val controlBarHeight = 44.dp
+                val spacing = 6.dp
+                val availableVideoHeight = (containerHeight - controlBarHeight - spacing).coerceAtLeast(60.dp)
+                val targetVideoWidth = minOf(containerWidth, availableVideoHeight * (16f / 9f))
+                val targetVideoHeight = targetVideoWidth * (9f / 16f)
+
+                Surface(
+                    color = Color(0xFF101114).copy(alpha = 0.88f),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .padding(8.dp)
+                            .width(targetVideoWidth),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = targetVideoWidth, height = targetVideoHeight)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF141416)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.6f),
+                                modifier = Modifier.size(32.dp),
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "빠방 플레이어",
+                                color = Color.White.copy(alpha = 0.6f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp),
+                        color = Color.White.copy(alpha = 0.08f),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.SkipNext, contentDescription = null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(18.dp))
+                            Text(
+                                text = "${state.ppabangCategory.title}",
+                                color = Color.White.copy(alpha = 0.7f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(32.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Surface(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            color = Color.White.copy(alpha = 0.22f),
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text("빠방넷", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        Surface(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            color = Color.White.copy(alpha = 0.08f),
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text("라디오", color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+            }
+            }
+        }
+
         PanelCanvas(
             state = state,
             clockFont = clockFont,
@@ -223,6 +356,7 @@ fun ScreenEditorScreen(
             layout = layout,
             isPortrait = isPortrait,
             isExpanded = expanded,
+            usesPhoneLandscapeSplit = usesPhoneLandscapeSplit,
             contentAlpha = contentAlpha,
             protectedInsets = protectedInsets,
             selectedPanel = selectedPanel,
@@ -249,8 +383,20 @@ fun ScreenEditorScreen(
             catalogNow = catalogNow,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(WindowInsets.safeDrawing.asPaddingValues())
-                .padding(horizontal = if (isPortrait) 16.dp else 28.dp),
+                .padding(start = leftPaneWidth)
+                .padding(
+                    if (usesPhoneLandscapeSplit) {
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End).asPaddingValues()
+                    } else {
+                        WindowInsets.safeDrawing.asPaddingValues()
+                    },
+                )
+                .padding(
+                    start = if (isPortrait) 16.dp else 28.dp,
+                    top = dashboardTopPadding,
+                    end = if (isPortrait) 16.dp else 28.dp,
+                    bottom = 0.dp,
+                ),
         )
 
         Column(
@@ -377,6 +523,7 @@ private fun PanelCanvas(
     layout: StandScreenLayout,
     isPortrait: Boolean,
     isExpanded: Boolean,
+    usesPhoneLandscapeSplit: Boolean,
     contentAlpha: Float,
     protectedInsets: FloatInsets,
     selectedPanel: EditorPanelKey,
@@ -412,6 +559,13 @@ private fun PanelCanvas(
             width = constraints.maxWidth.toFloat(),
             height = constraints.maxHeight.toFloat(),
         )
+        val displayLayout = remember(layout, usesPhoneLandscapeSplit) {
+            if (usesPhoneLandscapeSplit) {
+                layout.withPhoneLandscapeWeatherSpacing()
+            } else {
+                layout
+            }
+        }
         val canvasWidthDp = maxWidth.value
         val canvasHeightDp = maxHeight.value
         Box(
@@ -431,7 +585,7 @@ private fun PanelCanvas(
             fixedPanels.forEach { key ->
                 EditablePanelNode(
                     key = key,
-                    transform = layout.transformFor(key),
+                    transform = displayLayout.transformFor(key),
                     canvasSize = canvas,
                     screenScale = state.settings.clockScale,
                     protectedInsets = protectedInsets,
@@ -473,7 +627,7 @@ private fun PanelCanvas(
                 val pieces = layout.weatherPieces(groupId)
                 EditablePanelNode(
                     key = key,
-                    transform = layout.transformFor(key),
+                    transform = displayLayout.transformFor(key),
                     canvasSize = canvas,
                     screenScale = state.settings.clockScale,
                     protectedInsets = protectedInsets,
@@ -490,10 +644,20 @@ private fun PanelCanvas(
                         null
                     },
                     onTransformChange = { transform ->
-                        onLayoutChange(layout.withPanelTransform(key, transform))
+                        val rawTransform = if (usesPhoneLandscapeSplit) {
+                            transform.copy(y = transform.y - StandScreenLayout.PHONE_LANDSCAPE_WEATHER_Y_OFFSET)
+                        } else {
+                            transform
+                        }
+                        onLayoutChange(layout.withPanelTransform(key, rawTransform))
                     },
                     onTransformEnd = { finalTransform ->
-                        val movedLayout = layout.withPanelTransform(key, finalTransform)
+                        val rawFinalTransform = if (usesPhoneLandscapeSplit) {
+                            finalTransform.copy(y = finalTransform.y - StandScreenLayout.PHONE_LANDSCAPE_WEATHER_Y_OFFSET)
+                        } else {
+                            finalTransform
+                        }
+                        val movedLayout = layout.withPanelTransform(key, rawFinalTransform)
                         bestWeatherMergeCandidate(
                             layout = movedLayout,
                             sourceGroupId = groupId,

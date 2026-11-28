@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -205,6 +206,7 @@ private fun createWebViewClient(holder: PpabangWebViewHolder): WebViewClient {
 
         override fun onPageFinished(view: WebView, url: String?) {
             if (holder.isTrustedPage(view) && !holder.documentStopped) {
+                holder.pendingLoadCategory = null
                 val generation = holder.pageGeneration
                 view.evaluateJavascript(PpabangPolicy.INJECTED_SETUP_JS) {
                     val liveSession = holder.activeSession
@@ -225,6 +227,7 @@ private fun createWebViewClient(holder: PpabangWebViewHolder): WebViewClient {
         ) {
             if (request.isForMainFrame) {
                 holder.documentStopped = true
+                holder.pendingLoadCategory = null
                 holder.pendingCommand = null
                 holder.reportPlaybackState(
                     PpabangPlaybackState.FAILED,
@@ -239,6 +242,7 @@ private fun createWebViewClient(holder: PpabangWebViewHolder): WebViewClient {
             error: SslError,
         ) {
             handler.cancel()
+            holder.pendingLoadCategory = null
             holder.reportPlaybackState(
                 PpabangPlaybackState.FAILED,
                 "안전한 연결을 확인할 수 없습니다",
@@ -308,6 +312,7 @@ class PpabangWebViewHolder {
         private set
 
     var loadedCategory: PpabangCategory? = null
+    var pendingLoadCategory: PpabangCategory? = null
     var documentStopped: Boolean = false
     var isManualPaused: Boolean = false
     var isLocallyPausedForAppSwitch: Boolean = false
@@ -392,12 +397,14 @@ class PpabangWebViewHolder {
         requestedConfirmationJob?.cancel()
         requestedConfirmationJob = null
         documentStopped = true
+        pendingLoadCategory = null
         isLocallyPausedForAppSwitch = false
         isManualPaused = false
         pendingCommand = null
         pageGeneration += 1
         webView?.let { view ->
             view.stopLoading()
+            view.onPause()
             view.loadUrl("about:blank")
         }
         reportPlaybackState(PpabangPlaybackState.IDLE, null)
@@ -570,6 +577,7 @@ class PpabangWebViewHolder {
         requestedConfirmationJob = null
         activeSession = null
         loadedCategory = null
+        pendingLoadCategory = null
         documentStopped = true
         pendingCommand = null
         isManualPaused = false
@@ -947,6 +955,9 @@ fun PpabangFloatingPlayer(
     webViewHolder: PpabangWebViewHolder? = null,
     onPause: (() -> Unit)? = null,
     onOpenCategoryPicker: (() -> Unit)? = null,
+    onToggleRadio: (String) -> Unit = {},
+    onEditRadio: (String) -> Unit = {},
+    onRegisterRadio: () -> Unit = {},
     showControls: Boolean = true,
 ) {
     BoxWithConstraints(modifier) {
@@ -1013,6 +1024,9 @@ fun PpabangInlinePlayer(
     webViewHolder: PpabangWebViewHolder? = null,
     onPause: (() -> Unit)? = null,
     onOpenCategoryPicker: (() -> Unit)? = null,
+    onToggleRadio: (String) -> Unit = {},
+    onEditRadio: (String) -> Unit = {},
+    onRegisterRadio: () -> Unit = {},
     showControls: Boolean = true,
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -1051,11 +1065,12 @@ fun PpabangInlinePlayer(
                 PpabangCommand.PLAY -> {
                     holder.isLocallyPausedForAppSwitch = false
                     holder.isManualPaused = false
-                    if (holder.documentStopped) {
+                    val targetCategory = currentState.ppabangCategory
+                    if (holder.documentStopped || holder.loadedCategory != targetCategory || holder.webView == null) {
                         holder.documentStopped = false
                         holder.pendingCommand = PpabangCommand.PLAY
-                        holder.loadedCategory = currentState.ppabangCategory
-                        holder.webView?.loadUrl(currentState.ppabangCategory.url)
+                        holder.loadedCategory = targetCategory
+                        holder.webView?.loadUrl(targetCategory.url)
                     } else {
                         holder.pendingCommand = PpabangCommand.PLAY
                         holder.deliverPendingCommand(leaseToken)
@@ -1067,11 +1082,12 @@ fun PpabangInlinePlayer(
                 PpabangCommand.NEXT -> {
                     holder.isLocallyPausedForAppSwitch = false
                     holder.isManualPaused = false
-                    if (holder.documentStopped) {
+                    val targetCategory = currentState.ppabangCategory
+                    if (holder.documentStopped || holder.loadedCategory != targetCategory || holder.webView == null) {
                         holder.documentStopped = false
                         holder.pendingCommand = PpabangCommand.NEXT
-                        holder.loadedCategory = currentState.ppabangCategory
-                        holder.webView?.loadUrl(currentState.ppabangCategory.url)
+                        holder.loadedCategory = targetCategory
+                        holder.webView?.loadUrl(targetCategory.url)
                     } else {
                         holder.pendingCommand = PpabangCommand.NEXT
                         holder.deliverPendingCommand(leaseToken)
@@ -1096,6 +1112,7 @@ fun PpabangInlinePlayer(
         val target = state.ppabangCategory
         if (holder.loadedCategory != target) {
             holder.loadedCategory = target
+            holder.pendingLoadCategory = target
             holder.documentStopped = false
             holder.isLocallyPausedForAppSwitch = false
             holder.isManualPaused = false
@@ -1103,6 +1120,28 @@ fun PpabangInlinePlayer(
             holder.webView?.let { wv ->
                 reportState(PpabangPlaybackState.LOADING, null)
                 wv.loadUrl(target.url)
+            }
+        }
+    }
+
+    LaunchedEffect(state.ppabangPlaybackState, state.ppabangCategory, holder.webView) {
+        val wv = holder.webView ?: return@LaunchedEffect
+        val playbackState = state.ppabangPlaybackState
+        if (playbackState == PpabangPlaybackState.LOADING || playbackState == PpabangPlaybackState.REQUESTED) {
+            val target = state.ppabangCategory
+            if (!holder.isTrustedPage(wv) || holder.loadedCategory != target || holder.documentStopped) {
+                if (holder.pendingLoadCategory != target) {
+                    holder.documentStopped = false
+                    holder.isLocallyPausedForAppSwitch = false
+                    holder.isManualPaused = false
+                    holder.loadedCategory = target
+                    holder.pendingLoadCategory = target
+                    holder.pendingCommand = PpabangCommand.PLAY
+                    wv.loadUrl(target.url)
+                }
+            } else if (playbackState == PpabangPlaybackState.REQUESTED && holder.pendingCommand == null) {
+                holder.pendingCommand = PpabangCommand.PLAY
+                holder.deliverPendingCommand(leaseToken)
             }
         }
     }
@@ -1133,159 +1172,509 @@ fun PpabangInlinePlayer(
         }
     }
 
-    val playerSide = if (isTelevision) 160.dp else 216.dp
-    val videoSide = playerSide - 16.dp
+    val isPhoneLandscapeCompact = !isTelevision && !isPortrait
 
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        // Video box: 216 square (200 viewport), TV: 160 square
-        Surface(
-            modifier = Modifier.size(playerSide),
-            color = lerp(
-                MaterialTheme.colorScheme.surfaceVariant,
-                MaterialTheme.colorScheme.primary,
-                0.30f,
-            ).copy(alpha = backgroundOpacity),
-            shape = RoundedCornerShape(12.dp),
-            shadowElevation = 4.dp,
-            border = androidx.compose.foundation.BorderStroke(
-                1.dp,
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.6f * backgroundOpacity),
-            ),
-        ) {
-            Box(Modifier.padding(8.dp)) {
-                val isInitialStopped = (currentState.ppabangPlaybackState == PpabangPlaybackState.IDLE || holder.documentStopped) &&
-                    currentState.ppabangPlaybackState != PpabangPlaybackState.PLAYING &&
-                    currentState.ppabangPlaybackState != PpabangPlaybackState.PAUSED &&
-                    currentState.ppabangPlaybackState != PpabangPlaybackState.REQUESTED &&
-                    currentState.ppabangPlaybackState != PpabangPlaybackState.LOADING &&
-                    currentState.ppabangPlaybackState != PpabangPlaybackState.BUFFERING &&
-                    currentState.ppabangPlaybackState != PpabangPlaybackState.FAILED
+    val isInitialStopped = (currentState.ppabangPlaybackState == PpabangPlaybackState.IDLE || holder.documentStopped) &&
+        currentState.ppabangPlaybackState != PpabangPlaybackState.PLAYING &&
+        currentState.ppabangPlaybackState != PpabangPlaybackState.PAUSED &&
+        currentState.ppabangPlaybackState != PpabangPlaybackState.REQUESTED &&
+        currentState.ppabangPlaybackState != PpabangPlaybackState.LOADING &&
+        currentState.ppabangPlaybackState != PpabangPlaybackState.BUFFERING &&
+        currentState.ppabangPlaybackState != PpabangPlaybackState.FAILED
 
-                Box(
-                    modifier = Modifier
-                        .size(videoSide)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color.Transparent)
-                        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
-                        .clickable {
-                            if (isInitialStopped) {
-                                onPlay()
-                            } else if (currentState.ppabangPlaybackState == PpabangPlaybackState.AUTOPLAY_BLOCKED) {
-                                holder.executeJs(PpabangPolicy.JS_PLAY_COMMAND)
-                            } else if (currentState.ppabangPlaybackState == PpabangPlaybackState.FAILED) {
-                                holder.executeJs("var es = document.getElementById('emptyState'); if (es) es.click();")
-                            }
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AndroidView(
-                        factory = { context ->
-                            val configureNewView = { ctx: Context ->
-                                WebView(ctx).apply {
-                                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                                    layoutParams = ViewGroup.LayoutParams(
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                    )
-                                    settings.apply {
-                                        javaScriptEnabled = true
-                                        domStorageEnabled = true
-                                        mediaPlaybackRequiresUserGesture = false
-                                        allowFileAccess = false
-                                        allowContentAccess = false
-                                        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                                        cacheMode = WebSettings.LOAD_DEFAULT
-                                        setGeolocationEnabled(false)
-                                        safeBrowsingEnabled = true
-                                    }
-                                    isLongClickable = false
-                                    setOnLongClickListener { true }
-                                    if (isTelevision) {
-                                        isFocusable = false
-                                        isFocusableInTouchMode = false
-                                        setOnTouchListener { _, _ -> true }
-                                    }
-
-                                    addJavascriptInterface(
-                                        PpabangBridge(holder),
-                                        PpabangPolicy.JS_BRIDGE_NAME,
-                                    )
-
-                                    webViewClient = createWebViewClient(holder)
-                                    webChromeClient = createWebChromeClient()
-
-                                    holder.loadedCategory = state.ppabangCategory
-                                    if (state.ppabangPlaybackState != PpabangPlaybackState.IDLE) {
-                                        loadUrl(state.ppabangCategory.url)
-                                    } else {
-                                        loadUrl("about:blank")
-                                    }
-                                }
-                            }
-
-                            val view = holder.acquireWebView(context, leaseToken, configureNewView)
-                            view.webViewClient = createWebViewClient(holder)
-                            view.webChromeClient = createWebChromeClient()
-                            if (isTelevision) {
-                                view.isFocusable = false
-                                view.isFocusableInTouchMode = false
-                                view.setOnTouchListener { _, _ -> true }
-                            } else {
-                                view.setOnTouchListener(null)
-                            }
-                            view
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                        update = { view ->
-                            val isGrayscale = state.settings.displayTheme == StandDisplayTheme.GRAYSCALE
-                            view.setLayerType(
-                                if (isGrayscale) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE,
-                                if (isGrayscale) grayscalePaint else null,
-                            )
-                        },
-                        onRelease = { releasedView ->
-                            holder.releaseWithGrace(leaseToken, releasedView, graceMs = 150L) { viewToDestroy ->
-                                (viewToDestroy.parent as? ViewGroup)?.removeView(viewToDestroy)
-                                viewToDestroy.removeJavascriptInterface(PpabangPolicy.JS_BRIDGE_NAME)
-                                viewToDestroy.stopLoading()
-                                viewToDestroy.loadUrl("about:blank")
-                                viewToDestroy.onPause()
-                                viewToDestroy.removeAllViews()
-                                viewToDestroy.destroy()
-                            }
-                        },
-                    )
-
+    @Composable
+    fun VideoContent(modifier: Modifier = Modifier) {
+        Box(
+            modifier = modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.Transparent)
+                .clickable {
                     if (isInitialStopped) {
-                        Surface(
-                            modifier = Modifier.fillMaxSize(),
-                            color = Color(0xFF141416),
-                            shape = RoundedCornerShape(12.dp),
+                        onPlay()
+                    } else if (currentState.ppabangPlaybackState == PpabangPlaybackState.AUTOPLAY_BLOCKED) {
+                        holder.executeJs(PpabangPolicy.JS_PLAY_COMMAND)
+                    } else if (currentState.ppabangPlaybackState == PpabangPlaybackState.FAILED) {
+                        holder.executeJs("var es = document.getElementById('emptyState'); if (es) es.click();")
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            AndroidView(
+                factory = { context ->
+                    val configureNewView = { ctx: Context ->
+                        WebView(ctx).apply {
+                            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
+                            settings.apply {
+                                javaScriptEnabled = true
+                                domStorageEnabled = true
+                                mediaPlaybackRequiresUserGesture = false
+                                allowFileAccess = false
+                                allowContentAccess = false
+                                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                cacheMode = WebSettings.LOAD_DEFAULT
+                                setGeolocationEnabled(false)
+                                safeBrowsingEnabled = true
+                            }
+                            isLongClickable = false
+                            setOnLongClickListener { true }
+                            if (isTelevision) {
+                                isFocusable = false
+                                isFocusableInTouchMode = false
+                                setOnTouchListener { _, _ -> true }
+                            }
+
+                            addJavascriptInterface(
+                                PpabangBridge(holder),
+                                PpabangPolicy.JS_BRIDGE_NAME,
+                            )
+
+                            webViewClient = createWebViewClient(holder)
+                            webChromeClient = createWebChromeClient()
+
+                            if (state.ppabangPlaybackState != PpabangPlaybackState.IDLE) {
+                                holder.loadedCategory = state.ppabangCategory
+                                holder.pendingLoadCategory = state.ppabangCategory
+                                holder.pendingCommand = PpabangCommand.PLAY
+                                loadUrl(state.ppabangCategory.url)
+                            } else {
+                                holder.loadedCategory = null
+                                holder.pendingLoadCategory = null
+                                loadUrl("about:blank")
+                            }
+                        }
+                    }
+
+                    holder.bindSession(session)
+                    if (state.ppabangPlaybackState != PpabangPlaybackState.IDLE) {
+                        holder.documentStopped = false
+                        holder.isManualPaused = false
+                        holder.isLocallyPausedForAppSwitch = false
+                    }
+                    val view = holder.acquireWebView(context, leaseToken, configureNewView)
+                    view.onResume()
+                    view.webViewClient = createWebViewClient(holder)
+                    view.webChromeClient = createWebChromeClient()
+                    if (isTelevision) {
+                        view.isFocusable = false
+                        view.isFocusableInTouchMode = false
+                        view.setOnTouchListener { _, _ -> true }
+                    } else {
+                        view.setOnTouchListener(null)
+                    }
+                    view
+                },
+                modifier = Modifier.fillMaxSize(),
+                update = { view ->
+                    val isGrayscale = state.settings.displayTheme == StandDisplayTheme.GRAYSCALE
+                    view.setLayerType(
+                        if (isGrayscale) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE,
+                        if (isGrayscale) grayscalePaint else null,
+                    )
+                },
+                onRelease = { releasedView ->
+                    holder.releaseWithGrace(leaseToken, releasedView, graceMs = 150L) { viewToDestroy ->
+                        (viewToDestroy.parent as? ViewGroup)?.removeView(viewToDestroy)
+                        viewToDestroy.removeJavascriptInterface(PpabangPolicy.JS_BRIDGE_NAME)
+                        viewToDestroy.stopLoading()
+                        viewToDestroy.loadUrl("about:blank")
+                        viewToDestroy.onPause()
+                        viewToDestroy.removeAllViews()
+                        viewToDestroy.destroy()
+                    }
+                },
+            )
+
+            val playbackState = currentState.ppabangPlaybackState
+            val showStatusOverlay = isInitialStopped ||
+                playbackState == PpabangPlaybackState.FAILED ||
+                playbackState == PpabangPlaybackState.AUTOPLAY_BLOCKED ||
+                ((playbackState == PpabangPlaybackState.LOADING ||
+                    playbackState == PpabangPlaybackState.REQUESTED ||
+                    playbackState == PpabangPlaybackState.BUFFERING) &&
+                    !holder.isTrustedPage(holder.webView))
+            if (showStatusOverlay) {
+                val statusLabel = if (isInitialStopped) {
+                    "재생 대기 중"
+                } else {
+                    currentState.ppabangMessage ?: playbackState.displayText
+                }
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = Color(0xFF141416),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        if (isInitialStopped ||
+                            playbackState == PpabangPlaybackState.AUTOPLAY_BLOCKED ||
+                            playbackState == PpabangPlaybackState.FAILED
                         ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = "재생",
+                                tint = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.size(36.dp),
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                        }
+                        Text(
+                            text = statusLabel,
+                            color = Color.White.copy(alpha = 0.80f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (isPhoneLandscapeCompact) {
+        // Phone Landscape Compact Layout:
+        // Transparent outer BoxWithConstraints takes the full allocated pane; inner Surface wraps
+        // only the 16:9 video/radio body, control bar, source switcher, and 8dp padding, centered in the parent.
+        val selectedRadio = currentState.settings.internetRadioChannels.firstOrNull {
+            it.id == currentState.settings.selectedInternetRadioId
+        } ?: currentState.settings.internetRadioChannels.firstOrNull()
+        val isRadioActive = currentState.internetRadioState is com.armsone.stand.platform.InternetRadioState.Playing ||
+            currentState.internetRadioState is com.armsone.stand.platform.InternetRadioState.Loading ||
+            currentState.internetRadioState is com.armsone.stand.platform.InternetRadioState.Reconnecting
+        var selectedSourceIsRadio by remember { mutableStateOf(isRadioActive) }
+        LaunchedEffect(isRadioActive) {
+            if (isRadioActive) selectedSourceIsRadio = true
+        }
+
+        BoxWithConstraints(
+            modifier = modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
+            val containerWidth = (maxWidth - 16.dp).coerceAtLeast(0.dp)
+            val containerHeight = (maxHeight - 16.dp).coerceAtLeast(0.dp)
+            val controlBarHeight = 44.dp
+            val sourceSwitcherHeight = 32.dp
+            val spacing = 6.dp
+            val availableVideoHeight = (
+                containerHeight - (if (showControls) controlBarHeight + spacing else 0.dp) - sourceSwitcherHeight - spacing
+                ).coerceAtLeast(60.dp)
+            val targetVideoWidth = minOf(containerWidth, availableVideoHeight * (16f / 9f))
+            val targetVideoHeight = targetVideoWidth * (9f / 16f)
+
+            Surface(
+                color = Color(0xFF101114).copy(alpha = (0.88f * backgroundOpacity).coerceIn(0f, 1f)),
+                shape = RoundedCornerShape(16.dp),
+                shadowElevation = 0.dp,
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    Color.White.copy(alpha = 0.08f * backgroundOpacity),
+                ),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .padding(8.dp)
+                        .width(targetVideoWidth),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = targetVideoWidth, height = targetVideoHeight)
+                            .clip(RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (selectedSourceIsRadio) {
+                            val radioStatusText = when (val st = currentState.internetRadioState) {
+                                is com.armsone.stand.platform.InternetRadioState.Playing -> "재생 중"
+                                is com.armsone.stand.platform.InternetRadioState.Loading -> "연결 중..."
+                                is com.armsone.stand.platform.InternetRadioState.Reconnecting -> "재연결 중..."
+                                is com.armsone.stand.platform.InternetRadioState.Failed -> st.message
+                                else -> "대기 중"
+                            }
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(8.dp),
+                                    .background(Color(0xFF181A20))
+                                    .padding(12.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.PlayArrow,
-                                    contentDescription = null,
-                                    tint = Color.White.copy(alpha = 0.85f),
-                                    modifier = Modifier.size(36.dp),
+                                Text(
+                                    text = selectedRadio?.displayName ?: "라디오 채널 없음",
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "재생 대기 중",
-                                    color = Color.White.copy(alpha = 0.80f),
+                                    text = radioStatusText,
+                                    color = Color.White.copy(alpha = 0.7f),
                                     fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        } else {
+                            VideoContent(modifier = Modifier.fillMaxSize())
+                        }
+                    }
+
+                    if (showControls) {
+                        Spacer(modifier = Modifier.height(spacing))
+                        if (selectedSourceIsRadio) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(controlBarHeight),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                            ) {
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(controlBarHeight)
+                                        .standFocusable(shape = RoundedCornerShape(12.dp))
+                                        .standPanelSurface(isDimmed = false, cornerRadius = 12.dp, splitGap = 2.dp)
+                                        .clickable {
+                                            if (selectedRadio != null) {
+                                                onToggleRadio(selectedRadio.id)
+                                            } else {
+                                                onRegisterRadio()
+                                            }
+                                        },
+                                    color = Color.Transparent,
+                                    shape = RoundedCornerShape(12.dp),
+                                    shadowElevation = 0.dp,
+                                ) {
+                                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = if (selectedRadio == null) "라디오 등록" else if (isRadioActive) "정지" else "재생",
+                                            color = Color.White,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                }
+                                if (selectedRadio != null) {
+                                    Surface(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(controlBarHeight)
+                                            .standFocusable(shape = RoundedCornerShape(12.dp))
+                                            .standPanelSurface(isDimmed = false, cornerRadius = 12.dp, splitGap = 2.dp)
+                                            .clickable { onEditRadio(selectedRadio.id) },
+                                        color = Color.Transparent,
+                                        shape = RoundedCornerShape(12.dp),
+                                        shadowElevation = 0.dp,
+                                    ) {
+                                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = "채널 편집",
+                                                color = Color.White,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            val isPlaying = currentState.ppabangPlaybackState == PpabangPlaybackState.PLAYING
+                            Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(controlBarHeight),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        ) {
+                            Surface(
+                                modifier = Modifier
+                                    .size(controlBarHeight)
+                                    .standFocusable(shape = RoundedCornerShape(12.dp))
+                                    .standPanelSurface(
+                                        isDimmed = false,
+                                        cornerRadius = 12.dp,
+                                        splitGap = 2.dp,
+                                    )
+                                    .clickable {
+                                        if (isPlaying) {
+                                            (onPause ?: { holder.pausePlayback(isManual = true) }).invoke()
+                                        } else {
+                                            onPlay()
+                                        }
+                                    }
+                                    .semantics {
+                                        role = Role.Button
+                                        contentDescription = if (isPlaying) "일시정지" else "재생"
+                                    },
+                                color = Color.Transparent,
+                                shape = RoundedCornerShape(12.dp),
+                                shadowElevation = 0.dp,
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                modifier = Modifier
+                                    .size(controlBarHeight)
+                                    .standFocusable(shape = RoundedCornerShape(12.dp))
+                                    .standPanelSurface(
+                                        isDimmed = false,
+                                        cornerRadius = 12.dp,
+                                        splitGap = 2.dp,
+                                    )
+                                    .clickable { onNext() }
+                                    .semantics {
+                                        role = Role.Button
+                                        contentDescription = "다음 영상"
+                                    },
+                                color = Color.Transparent,
+                                shape = RoundedCornerShape(12.dp),
+                                shadowElevation = 0.dp,
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.SkipNext,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .widthIn(min = 60.dp, max = 160.dp)
+                                    .height(controlBarHeight)
+                                    .standFocusable(shape = RoundedCornerShape(12.dp))
+                                    .standPanelSurface(
+                                        isDimmed = false,
+                                        cornerRadius = 12.dp,
+                                        splitGap = 2.dp,
+                                    )
+                                    .clickable {
+                                        if (onOpenCategoryPicker != null) {
+                                            onOpenCategoryPicker()
+                                        } else {
+                                            showCategoryDialogInternal = true
+                                        }
+                                    }
+                                    .semantics {
+                                        role = Role.Button
+                                        contentDescription = "${currentState.ppabangCategory.title} 카테고리 선택"
+                                    },
+                                color = Color.Transparent,
+                                shape = RoundedCornerShape(12.dp),
+                                shadowElevation = 0.dp,
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = getExactCategoryEmoji(currentState.ppabangCategory),
+                                        fontSize = 14.sp,
+                                        lineHeight = 16.sp,
+                                    )
+                                    if (containerWidth >= 160.dp) {
+                                        Text(
+                                            text = currentState.ppabangCategory.title,
+                                            fontSize = 11.sp,
+                                            lineHeight = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(spacing))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(sourceSwitcherHeight),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val isPpabangSelected = !selectedSourceIsRadio
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .standFocusable(shape = RoundedCornerShape(10.dp))
+                                .clickable {
+                                    if (selectedSourceIsRadio) {
+                                        selectedSourceIsRadio = false
+                                        onPlay()
+                                    }
+                                },
+                            color = if (isPpabangSelected) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
+                            shape = RoundedCornerShape(10.dp),
+                            shadowElevation = 0.dp,
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "빠방넷",
+                                    color = if (isPpabangSelected) Color.White else Color.White.copy(alpha = 0.7f),
+                                    fontSize = 11.sp,
+                                    fontWeight = if (isPpabangSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                )
+                            }
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .standFocusable(shape = RoundedCornerShape(10.dp))
+                                .clickable {
+                                    if (!selectedSourceIsRadio) {
+                                        if (selectedRadio == null) {
+                                            onRegisterRadio()
+                                        } else {
+                                            onStop()
+                                            selectedSourceIsRadio = true
+                                            if (!isRadioActive) {
+                                                onToggleRadio(selectedRadio.id)
+                                            }
+                                        }
+                                    }
+                                },
+                            color = if (!isPpabangSelected) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
+                            shape = RoundedCornerShape(10.dp),
+                            shadowElevation = 0.dp,
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "라디오",
+                                    color = if (!isPpabangSelected) Color.White else Color.White.copy(alpha = 0.7f),
+                                    fontSize = 11.sp,
+                                    fontWeight = if (!isPpabangSelected) FontWeight.SemiBold else FontWeight.Medium,
                                 )
                             }
                         }
@@ -1293,25 +1682,54 @@ fun PpabangInlinePlayer(
                 }
             }
         }
+    } else {
+        val playerSide = if (isTelevision) 160.dp else 216.dp
+        val videoSide = playerSide - 16.dp
 
-        // Controls to the RIGHT of video
-        if (showControls) {
-            PpabangControlCards(
-                playbackState = currentState.ppabangPlaybackState,
-                currentCategory = currentState.ppabangCategory,
-                onPlay = onPlay,
-                onStop = onStop,
-                onNext = onNext,
-                onCategoryClick = {
-                    if (onOpenCategoryPicker != null) {
-                        onOpenCategoryPicker()
-                    } else {
-                        showCategoryDialogInternal = true
-                    }
-                },
-                onPause = onPause ?: { holder.pausePlayback(isManual = true) },
-                backgroundOpacity = backgroundOpacity,
-            )
+        Row(
+            modifier = modifier,
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            // Video box: 216 square (200 viewport), TV: 160 square
+            Surface(
+                modifier = Modifier.size(playerSide),
+                color = lerp(
+                    MaterialTheme.colorScheme.surfaceVariant,
+                    MaterialTheme.colorScheme.primary,
+                    0.30f,
+                ).copy(alpha = backgroundOpacity),
+                shape = RoundedCornerShape(12.dp),
+                shadowElevation = 4.dp,
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.6f * backgroundOpacity),
+                ),
+            ) {
+                Box(Modifier.padding(8.dp)) {
+                    VideoContent(modifier = Modifier.size(videoSide))
+                }
+            }
+
+            // Controls to the RIGHT of video
+            if (showControls) {
+                PpabangControlCards(
+                    playbackState = currentState.ppabangPlaybackState,
+                    currentCategory = currentState.ppabangCategory,
+                    onPlay = onPlay,
+                    onStop = onStop,
+                    onNext = onNext,
+                    onCategoryClick = {
+                        if (onOpenCategoryPicker != null) {
+                            onOpenCategoryPicker()
+                        } else {
+                            showCategoryDialogInternal = true
+                        }
+                    },
+                    onPause = onPause ?: { holder.pausePlayback(isManual = true) },
+                    backgroundOpacity = backgroundOpacity,
+                )
+            }
         }
     }
 

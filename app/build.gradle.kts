@@ -11,10 +11,10 @@ android {
         applicationId = "com.armsone.stand"
         minSdk = 26
         targetSdk = 37
-        versionCode = 429774
-        versionName = "2.6.8"
+        versionCode = 477678
+        versionName = "2.6.12"
 
-        buildConfigField("String", "BUILD_NUMBER", "\"202610261054\"")
+        buildConfigField("String", "BUILD_NUMBER", "\"202611281718\"")
         buildConfigField(
             "String",
             "BOYISO_RELAY_URL",

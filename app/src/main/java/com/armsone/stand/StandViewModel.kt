@@ -163,6 +163,7 @@ class StandViewModel(application: Application) : AndroidViewModel(application) {
     private var brightnessEndpointLockJob: Job? = null
     private var modeTransitionJob: Job? = null
     private var ambientCameraSamplingJob: Job? = null
+    private var pendingRadioPlayJob: Job? = null
     private var startleTorchDeadlineMillis: Long? = null
 
     init {
@@ -682,10 +683,7 @@ class StandViewModel(application: Application) : AndroidViewModel(application) {
             InternetRadioState.Idle,
             is InternetRadioState.Failed,
             -> {
-                stopPpabang(clearVisibility = true)
-                endExternalMusicMode()
-                selectInternetRadio(channelID)
-                internetRadioPlayer.play(channel)
+                startInternetRadioAfterPpabangStop(channelID, channel)
             }
             is InternetRadioState.Loading,
             is InternetRadioState.Playing,
@@ -698,14 +696,36 @@ class StandViewModel(application: Application) : AndroidViewModel(application) {
                     else -> null
                 }
                 if (activeID == channelID) {
+                    pendingRadioPlayJob?.cancel()
+                    pendingRadioPlayJob = null
                     internetRadioPlayer.stop()
                 } else {
-                    stopPpabang(clearVisibility = true)
-                    endExternalMusicMode()
-                    selectInternetRadio(channelID)
-                    internetRadioPlayer.play(channel)
+                    startInternetRadioAfterPpabangStop(channelID, channel)
                 }
             }
+        }
+    }
+
+    private fun startInternetRadioAfterPpabangStop(
+        channelID: String,
+        channel: InternetRadioConfiguration,
+    ) {
+        pendingRadioPlayJob?.cancel()
+        pendingRadioPlayJob = null
+        val state = mutableUiState.value
+        val wasPpabangActive = state.isPpabangPlayerVisible ||
+            state.isPpabangPanelOpen ||
+            state.ppabangPlaybackState != PpabangPlaybackState.IDLE
+        stopPpabang(clearVisibility = true)
+        endExternalMusicMode()
+        selectInternetRadio(channelID)
+        if (wasPpabangActive) {
+            pendingRadioPlayJob = viewModelScope.launch {
+                delay(180L)
+                internetRadioPlayer.play(channel)
+            }
+        } else {
+            internetRadioPlayer.play(channel)
         }
     }
 
@@ -772,6 +792,8 @@ class StandViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun requestPpabangPlay() {
+        pendingRadioPlayJob?.cancel()
+        pendingRadioPlayJob = null
         cancelPpabangGrace(stopIfRetained = false)
         internetRadioPlayer.stop()
         endExternalMusicMode()
@@ -802,6 +824,8 @@ class StandViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startPpabang(category: PpabangCategory = mutableUiState.value.ppabangCategory) {
+        pendingRadioPlayJob?.cancel()
+        pendingRadioPlayJob = null
         cancelPpabangGrace(stopIfRetained = false)
         val resumesCurrentPlayer = (mutableUiState.value.isPpabangPlayerVisible || mutableUiState.value.isPpabangPanelOpen) &&
             mutableUiState.value.ppabangCategory == category
@@ -922,6 +946,12 @@ class StandViewModel(application: Application) : AndroidViewModel(application) {
     fun nextPpabang() {
         cancelPpabangGrace(stopIfRetained = false)
         mutablePpabangCommands.tryEmit(PpabangCommand.NEXT)
+    }
+
+    fun updatePhoneLandscapeSplitFraction(fraction: Float) {
+        settingsRepository.update { current ->
+            current.copy(phoneLandscapeSplitFraction = fraction)
+        }
     }
 
     fun closePpabangPlayer() {
