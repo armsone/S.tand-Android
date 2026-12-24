@@ -181,6 +181,42 @@ class AppPoliciesTest {
     }
 
     @Test
+    fun resolvedSystemBrightnessRestrictsMateModeToLowLevelWhileAllowingHighBrightnessInObjectMode() {
+        assertEquals(
+            SimplifiedBrightnessModePolicy.MATE_TAP_LEVEL,
+            AppBrightnessSystemSyncPolicy.resolvedBrightness(
+                systemBrightness = 0.8f,
+                environmentMode = EnvironmentDisplayMode.MATE,
+            ),
+            0f,
+        )
+        assertEquals(
+            0.8f,
+            AppBrightnessSystemSyncPolicy.resolvedBrightness(
+                systemBrightness = 0.8f,
+                environmentMode = EnvironmentDisplayMode.OBJECT,
+            ),
+            0f,
+        )
+        assertEquals(
+            0.25f,
+            AppBrightnessSystemSyncPolicy.resolvedBrightness(
+                systemBrightness = 0.25f,
+                environmentMode = EnvironmentDisplayMode.MATE,
+            ),
+            0f,
+        )
+        assertEquals(
+            SimplifiedBrightnessModePolicy.OBJECT_TAP_LEVEL,
+            AppBrightnessSystemSyncPolicy.resolvedBrightness(
+                systemBrightness = 0.25f,
+                environmentMode = EnvironmentDisplayMode.OBJECT,
+            ),
+            0f,
+        )
+    }
+
+    @Test
     fun batteryProtectionOnlyStopsLowUnpluggedDevice() {
         assertEquals(0.2f, BatteryProtectionPolicy.normalizedLevel(20, 100, true)!!, 0f)
         assertEquals(null, BatteryProtectionPolicy.normalizedLevel(0, 100, false))

@@ -209,4 +209,50 @@ class MateMonitoringStatusPolicyTest {
         assertEquals(MateMonitoringStatus.MONITORING, status)
         assertEquals("소리 감시 중", status?.displayText)
     }
+
+    @Test
+    fun returnsCalibratingWhenStartingAudio() {
+        val status = MateMonitoringStatusPolicy.evaluate(
+            isSessionActive = true,
+            environmentMode = EnvironmentDisplayMode.MATE,
+            isTelevision = false,
+            hasMicrophonePermission = true,
+            soundSensingEnabled = true,
+            audioRunning = false,
+            audioErrorMessage = null,
+            isStarting = true,
+            isWritingClip = false,
+            noiseCalibrationProgress = 0f,
+            isSuspendedForPlayback = false,
+            isRadioActive = false,
+            isExternalMusicActive = false,
+            isBoyisoSpeakerActive = false,
+            batteryProtectionActive = false,
+        )
+        assertEquals(MateMonitoringStatus.CALIBRATING, status)
+        assertEquals("방 소리 익히는 중", status?.displayText)
+    }
+
+    @Test
+    fun returnsInitializationFailedWhenAudioNotRunningAndNotStarting() {
+        val status = MateMonitoringStatusPolicy.evaluate(
+            isSessionActive = true,
+            environmentMode = EnvironmentDisplayMode.MATE,
+            isTelevision = false,
+            hasMicrophonePermission = true,
+            soundSensingEnabled = true,
+            audioRunning = false,
+            audioErrorMessage = null,
+            isStarting = false,
+            isWritingClip = false,
+            noiseCalibrationProgress = 0f,
+            isSuspendedForPlayback = false,
+            isRadioActive = false,
+            isExternalMusicActive = false,
+            isBoyisoSpeakerActive = false,
+            batteryProtectionActive = false,
+        )
+        assertEquals(MateMonitoringStatus.INITIALIZATION_FAILED, status)
+        assertEquals("감시를 시작하지 못했어요", status?.displayText)
+    }
 }

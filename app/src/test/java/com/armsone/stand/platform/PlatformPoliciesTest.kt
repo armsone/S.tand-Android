@@ -167,6 +167,123 @@ class PlatformPoliciesTest {
     }
 
     @Test
+    fun ambientRoomDarknessUsesAuthoritativeSource() {
+        val now = 30_000_000_000L
+        fun cameraReading(value: Float, ageNanos: Long = 0L) = AmbientCameraReading(
+            value = value,
+            measuredAtElapsedRealtimeNanos = now - ageNanos,
+            lensFacing = 0,
+        )
+
+        // 1. Phone with hardware light sensor: normalized light governs when enabled
+        assertTrue(
+            AmbientRoomDarknessPolicy.isRoomDark(
+                hasLightSensor = true,
+                normalizedAmbientLight = 0.05f,
+                ambientSensingEnabled = true,
+                brightnessModeThreshold = 0.35f,
+                cameraAmbientSensingEnabled = false,
+                cameraReading = null,
+                nowNanos = now,
+                environmentMode = EnvironmentDisplayMode.MATE,
+            ),
+        )
+        assertFalse(
+            AmbientRoomDarknessPolicy.isRoomDark(
+                hasLightSensor = true,
+                normalizedAmbientLight = 0.50f,
+                ambientSensingEnabled = true,
+                brightnessModeThreshold = 0.35f,
+                cameraAmbientSensingEnabled = false,
+                cameraReading = null,
+                nowNanos = now,
+                environmentMode = EnvironmentDisplayMode.MATE,
+            ),
+        )
+
+        // 2. Phone with light sensor, sensing disabled: mode and display brightness govern
+        assertTrue(
+            AmbientRoomDarknessPolicy.isRoomDark(
+                hasLightSensor = true,
+                normalizedAmbientLight = 0.50f,
+                ambientSensingEnabled = false,
+                brightnessModeThreshold = 0.35f,
+                cameraAmbientSensingEnabled = false,
+                cameraReading = null,
+                nowNanos = now,
+                environmentMode = EnvironmentDisplayMode.MATE,
+                displayBrightness = 0.2f,
+            ),
+        )
+        assertFalse(
+            AmbientRoomDarknessPolicy.isRoomDark(
+                hasLightSensor = true,
+                normalizedAmbientLight = 0.05f,
+                ambientSensingEnabled = false,
+                brightnessModeThreshold = 0.35f,
+                cameraAmbientSensingEnabled = false,
+                cameraReading = null,
+                nowNanos = now,
+                environmentMode = EnvironmentDisplayMode.OBJECT,
+                displayBrightness = 0.8f,
+            ),
+        )
+
+        // 3. Tablet without light sensor: fresh camera reading is used
+        assertTrue(
+            AmbientRoomDarknessPolicy.isRoomDark(
+                hasLightSensor = false,
+                normalizedAmbientLight = null,
+                ambientSensingEnabled = true,
+                brightnessModeThreshold = 0.35f,
+                cameraAmbientSensingEnabled = true,
+                cameraReading = cameraReading(0.12f),
+                nowNanos = now,
+                environmentMode = EnvironmentDisplayMode.MATE,
+            ),
+        )
+        assertFalse(
+            AmbientRoomDarknessPolicy.isRoomDark(
+                hasLightSensor = false,
+                normalizedAmbientLight = null,
+                ambientSensingEnabled = true,
+                brightnessModeThreshold = 0.35f,
+                cameraAmbientSensingEnabled = true,
+                cameraReading = cameraReading(0.20f),
+                nowNanos = now,
+                environmentMode = EnvironmentDisplayMode.MATE,
+            ),
+        )
+
+        // 4. Tablet without light sensor, camera stale/disabled: fallback to mode / display brightness
+        assertTrue(
+            AmbientRoomDarknessPolicy.isRoomDark(
+                hasLightSensor = false,
+                normalizedAmbientLight = null,
+                ambientSensingEnabled = true,
+                brightnessModeThreshold = 0.35f,
+                cameraAmbientSensingEnabled = true,
+                cameraReading = cameraReading(0.10f, ageNanos = AmbientCameraPolicy.MaximumReadingAgeNanos),
+                nowNanos = now,
+                environmentMode = EnvironmentDisplayMode.MATE,
+            ),
+        )
+        assertFalse(
+            AmbientRoomDarknessPolicy.isRoomDark(
+                hasLightSensor = false,
+                normalizedAmbientLight = 0.8f,
+                ambientSensingEnabled = true,
+                brightnessModeThreshold = 0.35f,
+                cameraAmbientSensingEnabled = false,
+                cameraReading = null,
+                nowNanos = now,
+                environmentMode = EnvironmentDisplayMode.OBJECT,
+                displayBrightness = 0.8f,
+            ),
+        )
+    }
+
+    @Test
     fun displayBrightnessFallbackNormalizesAndRejectsUnavailableValues() {
         assertEquals(0f, DisplayBrightnessPolicy.normalized(0)!!, 0f)
         assertEquals(128f / 255f, DisplayBrightnessPolicy.normalized(128)!!, 0.0001f)

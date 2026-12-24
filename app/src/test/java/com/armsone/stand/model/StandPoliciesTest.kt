@@ -201,4 +201,50 @@ class StandPoliciesTest {
             0.0,
         )
     }
+
+    @Test
+    fun localStartleTorchEligibilityRespectsTorchEnabledAndRoomDarkness() {
+        // In MATE mode with movement startle and dark room: torchEnabled=true -> 1.0, torchEnabled=false -> 0.1
+        assertEquals(
+            1.0,
+            LampTorchLightingPolicy.maximumLevel(
+                torchEnabled = true,
+                isMovementTriggered = true,
+                roomIsDark = true,
+                environmentMode = EnvironmentDisplayMode.MATE,
+            ),
+            0.0,
+        )
+        assertEquals(
+            0.1,
+            LampTorchLightingPolicy.maximumLevel(
+                torchEnabled = false,
+                isMovementTriggered = true,
+                roomIsDark = true,
+                environmentMode = EnvironmentDisplayMode.MATE,
+            ),
+            0.0,
+        )
+        // If room is bright or mode is OBJECT or not movement-triggered: level is 0.0
+        assertEquals(
+            0.0,
+            LampTorchLightingPolicy.maximumLevel(
+                torchEnabled = true,
+                isMovementTriggered = true,
+                roomIsDark = false,
+                environmentMode = EnvironmentDisplayMode.MATE,
+            ),
+            0.0,
+        )
+        assertEquals(
+            0.0,
+            LampTorchLightingPolicy.maximumLevel(
+                torchEnabled = true,
+                isMovementTriggered = false,
+                roomIsDark = true,
+                environmentMode = EnvironmentDisplayMode.MATE,
+            ),
+            0.0,
+        )
+    }
 }
