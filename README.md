@@ -4,14 +4,16 @@ S.tand iOS 앱을 Android에 맞게 옮기는 Kotlin·Jetpack Compose 프로젝�
 
 ## 현재 기준
 
-- Android 앱 버전: `2.3.6`
-- 사용자용 빌드 표기: `202608291816`
-- Android `versionCode`: `346696`
+- Android 앱 버전: `2.6.16`
+- 사용자용 빌드 표기: `202611290036`
+- Android `versionCode`: `478116`
 - applicationId: `com.armsone.stand`
 - 최소 SDK: 26
 - 대상/컴파일 SDK: 37
 - UI: 단일 Activity + Jetpack Compose
 - Apple 읽기 전용 기준: 형제 저장소 `../S.tand`, 공통 버전 `2.3.0`
+
+2.6.16은 설치된 배포용 APK와 서명 및 파일 해시를 대조한 버전입니다. 2.6.13 이후 앱 기능 소스에는 변경이 없으며, 이번 배포에서는 기능별 동작을 다시 검사하지 않았습니다.
 
 `2.3.6`은 Google TV에서 배터리와 매이트 모드를 정리하고, 리모컨 버튼의 검은 눌림 배경을 없앴습니다. 날씨 패널은 1.5배로 키우고 시계 위치를 함께 조정해 멀리서도 더 편하게 볼 수 있습니다.
 
